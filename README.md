@@ -1,3 +1,16 @@
+---
+language:
+- en
+pipeline_tag: text-to-video
+tags:
+- comfyui
+- comfyui-custom-node
+- minimax-h3
+- video-generation
+- synchronized-audio
+- long-form-video
+---
+
 # H3-LongVideos
 
 Make long (up to ~120s) **MiniMax-H3 video + synchronised audio** from a single
