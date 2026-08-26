@@ -2404,11 +2404,23 @@ _ZONE_BOTH = {
 }
 
 
+# Compounds whose HEAD noun is generic but which are unmistakably body covering.
+# "cover" cannot go in _ZONE_LOWER on its own -- a seat cover and a book cover are
+# not clothing -- and the head-noun lookup only ever sees "cover". Matched against
+# the whole name, so "diaper bag" and "changing mat" still map to no zone: those are
+# carried, not worn, and a prop that counted as cover would suppress the exposure
+# warning exactly when it is needed.
+_ZONE_LOWER_PHRASES = ("diaper cover", "nappy cover", "diaper wrap", "nappy wrap")
+
+
 def garment_zones(item):
     """The body zones a garment covers: {'lower'}, {'upper'}, both, or empty.
 
     Empty means it is not body covering at all (hat, boots, a scar, hair colour), so
     removing it can never expose anything."""
+    whole = " ".join(str(_item_name(item) or "").lower().split())
+    if any(whole == p or whole.endswith(" " + p) for p in _ZONE_LOWER_PHRASES):
+        return {"lower"}
     head = _item_head(item)
     for form in (head, head.rstrip("s"), head + "s"):
         if form in _ZONE_BOTH:
@@ -3326,10 +3338,29 @@ def distribute_generations(anchor, beats, gs, music="", char_memory="", auto_war
                 zones = garment_zones(it)
                 if zones and not remaining_cover(active.get(nm, []), zones):
                     who = nm or "the character"
-                    notes_out.append(
-                        f"shot {gi}: removing the {_item_name(it)} leaves {who} with nothing on the "
-                        f"{'/'.join(sorted(zones))} body -- H3 will render bare skin there. Add an "
-                        f"under-layer to character_memory (e.g. 'grey shorts') if that is not intended")
+                    where = "/".join(sorted(zones))
+                    # WHICH way it goes depends on whether the bare state is allowed to
+                    # be STATED. This note used to promise bare skin unconditionally,
+                    # which is the opposite of what happens under the default guard:
+                    # there the zone is simply left undescribed, and an undescribed body
+                    # renders clothed -- so the garment comes back and the warning had
+                    # pointed at the wrong problem entirely.
+                    stated = bool(exposed) or nm in declared or not prevent_nudity
+                    if stated:
+                        notes_out.append(
+                            f"shot {gi}: removing the {_item_name(it)} leaves {who} with nothing on "
+                            f"the {where} body, and the prompt SAYS SO, so H3 renders bare skin "
+                            f"there. Add an under-layer to character_memory (e.g. 'grey shorts') if "
+                            f"that is not intended")
+                    else:
+                        notes_out.append(
+                            f"shot {gi}: removing the {_item_name(it)} leaves {who} with nothing on "
+                            f"the {where} body, but prevent_nudity is ON so the prompt does not say "
+                            f"the zone is uncovered -- it says nothing about it at all. An "
+                            f"undescribed body renders CLOTHED, so expect the garment back within a "
+                            f"shot or two. To make the removal stick, either fill exposed_terms for "
+                            f"{who} or turn prevent_nudity off; to keep them covered, name an "
+                            f"under-layer in character_memory instead")
         if off_clause:
             persistent = persistent.rstrip(". ") + ". " + off_clause
         if prop_clause:
@@ -4839,8 +4870,10 @@ def sla_pairing(model, graph, node_id):
     if sla and not sparse:
         note = (f"SLA LoRA '{os.path.basename(str(sla))}' is loaded but NO sparse-attention patch "
                 f"is active -- it was fine-tuned WITH sparse attention, so on dense attention you "
-                f"pay its quality cost and get none of its speed. Add the Sol-Attn patch node "
-                f"between the loader and this node, or load the non-SLA turbo LoRA instead")
+                f"pay its quality cost and get none of its speed. Add an 'H3 SLA Attention' node "
+                f"(PlagueKind/model_patches/minimax) between the loader and this node -- it is the "
+                f"block-sparse kernel this LoRA was distilled against, which is the half ComfyUI "
+                f"does not ship. Otherwise load the non-SLA turbo LoRA instead")
     elif sparse and loras and not sla:
         note = (f"sparse attention is ON but the LoRA on this chain "
                 f"({os.path.basename(str(loras[-1]))}) is not an SLA build -- the model was never "
