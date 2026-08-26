@@ -327,6 +327,30 @@ rendering**. Do that first; it is near-instant.
   working seam the two frames are **not** identical: they are one frame of normal
   motion apart. Turn it off for one run if you want to check how faithfully the
   anchor was reproduced.
+- **Latent upscale (optional pack).** `latent_upscale` upscales each shot **between
+  sampling and decode**, so the shot is *sampled* small and only *decoded* large.
+  Cost scales with latent cells and attention is quadratic in them, so sampling
+  512×512 and upscaling 2× to 1024×1024 is roughly **6× cheaper** than sampling
+  1024×1024 outright — the one lever that buys resolution instead of trading it.
+  Wiring the `latent` output to the same upscaler externally can't do this; by then
+  the decode has already happened at the sampled size.
+
+  Needs the separate **Comfyui_Minimax_h3_latent_Upscaler** pack and its weights in
+  `models/latent_upscale_models` — model and nodes both by
+  **[LBH-123-AI](https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler)**. **It is not a dependency**: without the pack the
+  setting does nothing, the render proceeds at the sampled size, and `info` says so.
+  Nothing errors. Only H3 builds are listed — the same folder holds LTX upscalers,
+  whose channel count doesn't match. Spatial only, so the frame count and the audio
+  are untouched, and tiled decode is forced on because decode memory grows with the
+  square of the scale.
+
+  **The chain does not inherit the upscaler.** Each shot hands the next one its last
+  frame, so taking that frame from the upscaled decode would put a neural
+  approximation *and* a downscale back to the sampling size into every boundary —
+  compounding along the chain until the cast drifts. The handoff is decoded from the
+  **pre-upscale** latent instead (a short tail, so it is cheap); only the shot's own
+  output frames are upscaled. If that decode fails, the upscaled frames are used and
+  the render carries on.
 - **Overlays.** Optional PIL watermark and intro title, composited after any
   upscale, never asked of the model.
 
@@ -481,6 +505,25 @@ place the information exists: an SLA LoRA carries no marker in its tensor names 
 its metadata and is byte-shape-identical to any un-resized rank-128 turbo LoRA. Any
 LoRA with `sla` as a delimited token in its name counts (`..._768p_sla_...`);
 `slack`, `translate` and `SLAYER` do not.
+
+## Resolution: latent upscale (optional, third-party)
+
+The `latent_upscale` setting drives the **MiniMax-H3 Latent Upscaler by
+[LBH-123-AI](https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler)** — a
+345M-parameter 3D-convolution network trained on ~80,000 paired samples (70,000
+video, 8,000 image), purpose-built for H3's latent space. Its first convolution
+takes 24 input channels, which is H3's `latents_dim` exactly, and it works at H3's
+16× downsample. **All credit for the model and the upscaler nodes goes to
+LBH-123-AI**; this node only calls them.
+
+You need two things, neither of which ships here:
+
+- the weights, from [LBH-123-AI/Minimax_h3_latent_Upscaler](https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler)
+  (`bf16`/`fp16` ≈ 691 MB, `fp32` ≈ 1.38 GB) in `models/latent_upscale_models`
+- the node pack that runs them, `Comfyui_Minimax_h3_latent_Upscaler`
+
+Without either, `latent_upscale` does nothing, the render proceeds at the sampled
+size, and `info` says so. It is **not** a dependency of this node.
 
 ## What the node reads off a LoRA
 
