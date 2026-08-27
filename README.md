@@ -9,6 +9,8 @@ tags:
 - video-generation
 - synchronized-audio
 - long-form-video
+base_model:
+- MiniMaxAI/MiniMax-H3
 ---
 
 # H3-LongVideos
